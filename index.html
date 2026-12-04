@@ -812,7 +812,7 @@ function viewAbr(){
   <div class="paper">
     <div class="addr"><div><span class="label">Vermieter</span><div>${esc(st.vermieter||'Name Vermieter')}<br>${esc(st.adresse||'Adresse')}</div></div>
       <div><span class="label">${eigen?'Nutzer':'Mieter'}</span><div>${esc(e.mieter||(eigen?'Eigennutzung':'—'))}<br>${esc(e.name)}${e.adresse?'<br>'+esc(e.adresse):''}</div></div></div>
-    <div><h2>Betriebskostenabrechnung ${y}</h2><div class="small muted">Abrechnungszeitraum 01.01.${y} – 31.12.${y} · ${esc(objBez())}${monateVon(y,e)<12?' · Nutzungsdauer '+nf(monateVon(y,e),1)+' Monate':''}${num(e.flaeche)?' · Fläche '+nf(num(e.flaeche))+' m²':''}</div></div>
+    <div><h2>Betriebskostenabrechnung ${y}</h2><div class="small muted">Abrechnungszeitraum 01.01.${y} – 31.12.${y} · ${esc(objBez())}${monateVon(y,e)<12?' · Nutzungsdauer '+nf(monateVon(y,e),1)+' Monate':''}${num(e.flaeche)&&objVon(e)!=='lgf'?' · Fläche '+nf(num(e.flaeche))+' m²':''}</div></div>
     <div class="table-wrap"><table><thead><tr><th>Kostenart</th><th class="num">Gesamtkosten</th><th>Verteilung</th><th class="num">Ihr Anteil</th></tr></thead><tbody>
     ${R.posten.map(p=>`<tr><td>${esc(p.name)}</td><td class="num">${eur(p.gesamt)}</td><td class="small">${esc(p.schluessel)}<br><span class="muted">${esc(p.anteilTxt)}</span>${p.hinweis?`<br><span class="pill warn">${esc(p.hinweis)}</span>`:''}</td><td class="num">${eur(p.betrag)}</td></tr>`).join('')||`<tr><td colspan="4" class="empty">Für ${y} gibt es noch keine umlagefähigen Kosten.</td></tr>`}
     </tbody><tfoot><tr><td colspan="3">Summe Ihrer Kosten</td><td class="num">${eur(R.summe)}</td></tr>
@@ -1357,7 +1357,7 @@ function pdfExport(pdfForm){
   doc.text('Datum: '+fmtDate(today()),Rr,yy,{align:'right'});
   yy+=22;doc.setFont('helvetica','bold');doc.setFontSize(15);doc.text('Betriebskostenabrechnung '+y,L,yy);
   yy+=7;doc.setFont('helvetica','normal');doc.setFontSize(9.5);doc.setTextColor(80);
-  doc.text('Abrechnungszeitraum 01.01.'+y+' - 31.12.'+y+(' | Objekt: '+objBez())+(num(e.flaeche)?' | Fläche '+nf(num(e.flaeche))+' m2':'')+(monateVon(y,e)<12?' | Nutzung '+nf(monateVon(y,e),1)+' Monate':''),L,yy);
+  doc.text('Abrechnungszeitraum 01.01.'+y+' - 31.12.'+y+(' | Objekt: '+objBez())+(num(e.flaeche)&&objVon(e)!=='lgf'?' | Fläche '+nf(num(e.flaeche))+' m2':'')+(monateVon(y,e)<12?' | Nutzung '+nf(monateVon(y,e),1)+' Monate':''),L,yy);
   doc.setTextColor(0);yy+=10;
   const head=()=>{doc.setFont('helvetica','bold');doc.setFontSize(9);doc.text('Kostenart',L,yy);doc.text('Gesamtkosten',105,yy,{align:'right'});doc.text('Verteilung',110,yy);doc.text('Ihr Anteil',Rr,yy,{align:'right'});yy+=2;doc.line(L,yy,Rr,yy);yy+=5;doc.setFont('helvetica','normal')};
   head();
