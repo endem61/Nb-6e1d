@@ -1,4 +1,4 @@
-# Hüttenheim Nebenkosten
+# Huttenheim Nebenkosten
 
 Nebenkostenabrechnung, Jahresabschluss und Steuerübersicht für Haus 1, Haus 2 und Friseursalon.
 
