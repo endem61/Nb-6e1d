@@ -376,7 +376,8 @@ async function grundeinrichtung(){
 }
 async function einrichtungLingenfeld(){
   const U={schluessel:'weg',umlagefaehig:true,objekt:'lgf'};
-  const K={lgf_grundsteuer:{name:'Grundsteuer',...U,reihenfolge:1},
+  const K={lgf_nk:{name:'Umlagefähige Nebenkosten lt. Hausverwaltung (Summe)',...U,gruppe:'abgaben',reihenfolge:0},
+    lgf_grundsteuer:{name:'Grundsteuer',...U,reihenfolge:1},
     lgf_wasser:{name:'Wasser / Abwasser',...U,reihenfolge:2},
     lgf_niederschlag:{name:'Niederschlagswasser',...U,reihenfolge:3},
     lgf_heizung:{name:'Heizung und Warmwasser (lt. Heizkostenabrechnung)',...U,gruppe:'heizung',reihenfolge:4},
@@ -648,7 +649,7 @@ $('#nav').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if
 $('#y-prev').onclick=()=>setYear(S.year-1);$('#y-next').onclick=()=>setYear(S.year+1);
 function setYear(y){S.year=y;ls.set('nk-year',y);render()}
 $('#obj-sel').value=S.obj;
-$('#obj-sel').onchange=ev=>{S.obj=ev.target.value==='lgf'?'lgf':'phb';ls.set('nk-obj',S.obj);S.edit=null;S.filterG='';S.filterK='';S.abrE='';$('#view').dataset.editKey='';render();window.scrollTo(0,0)};
+$('#obj-sel').onchange=ev=>{S.obj=ev.target.value==='lgf'?'lgf':'phb';ls.set('nk-obj',S.obj);S.edit=null;S.filterG='';S.filterK='';S.abrE='';S.abrForm='';$('#view').dataset.editKey='';render();window.scrollTo(0,0)};
 
 /* ---------- Render ---------- */
 function render(){
@@ -662,6 +663,7 @@ function render(){
   $('#nav').hidden=false;
   if(!S.einheiten.length&&!S.kostenarten.length&&!S.belege.length){v.innerHTML=startScreen();bindView();bindServer();bindImportPw();return}
   if(!einheiten().length&&!kostenarten().length&&!S.edit&&S.tab!=='einst'){v.innerHTML=objSetupScreen();bindView();return}
+  if(S.obj==='lgf'&&kostenarten().length&&!kById('lgf_nk')&&!render.nkAdd){render.nkAdd=1;localDb.doc('kostenarten/lgf_nk').set({name:'Umlagefähige Nebenkosten lt. Hausverwaltung (Summe)',schluessel:'weg',umlagefaehig:true,objekt:'lgf',gruppe:'abgaben',reihenfolge:0})}
   if(S.edit){if($('#f-edit')&&v.dataset.editKey===JSON.stringify(S.edit))return;v.innerHTML=renderEdit();v.dataset.editKey=JSON.stringify(S.edit);bindEdit();hydrateBlobs(v);return}
   v.dataset.editKey='';
   v.innerHTML=({start:viewStart,belege:viewBelege,zaehler:viewZaehler,abrechnung:viewAbr,abschluss:viewAbschluss,einst:viewEinst}[S.tab])();
@@ -757,18 +759,56 @@ function viewZaehler(){
 }
 
 /* Abrechnung */
+const abrModus=e=>S.abrForm||(kurzVon(e)?'kurz':'detail');
+const kurzVon=e=>e.kurzform!==undefined&&e.kurzform!==''?!!e.kurzform:objVon(e)==='lgf';
+function kurzZahlen(y,e,R){const miete=mieteSumme(y,e),vz=R.vz;return{miete,vz,gez:r2(miete+vz),nk:R.summe,saldo:R.saldo}}
+function kurzPaper(y,e,R){const st=S.settings,Z=kurzZahlen(y,e,R);const zl=(l,v,b)=>`<tr><td>${b?'<b>'+l+'</b>':l}</td><td class="num">${b?'<b>'+eur(v)+'</b>':eur(v)}</td></tr>`;
+  return `<div class="paper">
+    <div class="addr"><div><span class="label">Vermieter</span><div>${esc(st.vermieter||'Name Vermieter')}<br>${esc(st.adresse||'Adresse')}</div></div>
+      <div><span class="label">Mieter</span><div>${esc(e.mieter||'—')}<br>${esc(e.adresse||objBez())}</div></div></div>
+    <div><h2>Nebenkostenabrechnung ${y}</h2><div class="small muted">Zeitraum 01.01.${y} – 31.12.${y} · ${esc(objBez())}${monateVon(y,e)<12?' · '+nf(monateVon(y,e),1)+' Monate':''}</div></div>
+    <div class="table-wrap"><table><tbody>
+      ${zl('Gezahlte Kaltmiete '+y,Z.miete)}${zl('Gezahlte Nebenkosten-Vorauszahlungen '+y,Z.vz)}${zl('Summe Ihrer Zahlungen '+y,Z.gez,1)}
+      <tr><td colspan="2" style="border:0;padding-top:14px"></td></tr>
+      ${zl('Umlagefähige Nebenkosten lt. Abrechnung der Hausverwaltung',Z.nk)}${zl('abzüglich Ihrer Nebenkosten-Vorauszahlungen',-Z.vz)}
+    </tbody></table></div>
+    <div class="result"><span>${Z.saldo>0?'Nachzahlung':'Guthaben'}</span><b class="${Z.saldo>0?'minus':'plus'}">${eur(Math.abs(Z.saldo))}</b></div>
+    <p class="small" style="margin:0">${Z.saldo>0?`Bitte überweisen Sie den Betrag ${st.frist?'bis '+esc(st.frist):'innerhalb von 30 Tagen'}${st.iban?' auf das Konto '+esc(st.iban):''}.`:'Das Guthaben wird Ihnen erstattet oder mit der nächsten Miete verrechnet.'} Die ausführliche Abrechnung der Hausverwaltung schicke ich Ihnen gerne auf Wunsch zu.</p>
+  </div>`}
+function pdfKurz(y,e,R){
+  const st=S.settings,Z=kurzZahlen(y,e,R);const {jsPDF}=window.jspdf;const doc=new jsPDF({unit:'mm',format:'a4'});
+  const E=n=>(Number(n)||0).toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2})+' EUR';
+  let yy=20;const L=20,Rr=190;
+  doc.setFontSize(9);doc.setTextColor(90);doc.text([st.vermieter||'',st.adresse||''].filter(Boolean),L,yy);
+  yy+=16;doc.setTextColor(0);doc.setFontSize(11);doc.text([e.mieter||'',e.adresse||objBez()].filter(Boolean),L,yy);doc.text('Datum: '+fmtDate(today()),Rr,yy,{align:'right'});
+  yy+=22;doc.setFont('helvetica','bold');doc.setFontSize(15);doc.text('Nebenkostenabrechnung '+y,L,yy);
+  yy+=7;doc.setFont('helvetica','normal');doc.setFontSize(9.5);doc.setTextColor(80);doc.text('Zeitraum 01.01.'+y+' - 31.12.'+y+' | Objekt: '+objBez(),L,yy);doc.setTextColor(0);yy+=14;
+  const z=(l,v,b)=>{doc.setFont('helvetica',b?'bold':'normal');doc.setFontSize(11);doc.text(l,L,yy);doc.text(E(v),Rr,yy,{align:'right'});yy+=8};
+  z('Gezahlte Kaltmiete '+y,Z.miete);z('Gezahlte Nebenkosten-Vorauszahlungen '+y,Z.vz);doc.line(L,yy-5,Rr,yy-5);z('Summe Ihrer Zahlungen '+y,Z.gez,1);yy+=8;
+  z('Umlagefähige Nebenkosten lt. Abrechnung der Hausverwaltung',Z.nk);z('abzüglich Ihrer Nebenkosten-Vorauszahlungen',-Z.vz);
+  doc.setLineWidth(.6);doc.line(L,yy-4,Rr,yy-4);doc.setLineWidth(.2);yy+=4;
+  doc.setFont('helvetica','bold');doc.setFontSize(14);doc.text(Z.saldo>0?'Nachzahlung':'Guthaben',L,yy);doc.text(E(Math.abs(Z.saldo)),Rr,yy,{align:'right'});
+  yy+=12;doc.setFont('helvetica','normal');doc.setFontSize(10);
+  const t=(Z.saldo>0?'Bitte überweisen Sie den Betrag '+(st.frist?'bis '+st.frist:'innerhalb von 30 Tagen')+(st.iban?' auf das Konto '+st.iban:'')+'.':'Das Guthaben wird Ihnen erstattet oder mit der nächsten Miete verrechnet.')+' Die ausführliche Abrechnung der Hausverwaltung schicke ich Ihnen gerne auf Wunsch zu.';
+  doc.text(doc.splitTextToSize(t,170),L,yy);
+  saveFile('Nebenkostenabrechnung_'+y+'_'+e.name.replace(/[^\wäöüÄÖÜß-]+/g,'_')+'_kurz.pdf',doc.output('blob'),objOrdner(y));
+}
 function viewAbr(){
   const y=S.year,E=einheiten();if(!E.length)return '<div class="card empty">Noch keine Einheiten.</div>';
   if(!S.abrE||!eById(S.abrE))S.abrE=(E.find(e=>!ohneMieter(e))||E[0]).id;
   const e=eById(S.abrE),A=abrechnung(y),R=A.einheiten[e.id],st=S.settings;
   const eigen=ohneMieter(e);
-  return `<div class="view-head"><h2>Abrechnung ${y}</h2><div class="actions">${downloads?`<button class="btn primary" data-act="pdf">PDF speichern</button>`:''}</div></div>
+  const kurz=!eigen&&abrModus(e)==='kurz';
+  const kopf=`<div class="view-head"><h2>Abrechnung ${y}</h2><div class="actions">${downloads?(eigen?`<button class="btn primary" data-act="pdf">PDF speichern</button>`:`<button class="btn ${kurz?'primary':''}" data-act="pdf-kurz">PDF kurz</button><button class="btn ${kurz?'':'primary'}" data-act="pdf-detail">PDF ausführlich</button>`):''}</div></div>
   <div class="stack">
   <div class="chips">${E.map(x=>`<button class="chip" data-abr-sel="${x.id}" aria-pressed="${x.id===e.id}">${esc(x.name)}</button>`).join('')}</div>
+  ${eigen?'':`<div class="seg" role="group" aria-label="Form der Abrechnung"><button data-abr-form="kurz" aria-pressed="${kurz}">Kurz (nur Summen)</button><button data-abr-form="detail" aria-pressed="${!kurz}">Ausführlich</button></div>`}`;
+  if(kurz)return kopf+kurzPaper(y,e,R)+`<p class="small muted" style="margin:0">Kurzform mit Kaltmiete, Vorauszahlungen und Ergebnis. Die ausführliche Fassung zeigt jede Kostenart.</p></div>`;
+  return kopf+`
   <div class="paper">
     <div class="addr"><div><span class="label">Vermieter</span><div>${esc(st.vermieter||'Name Vermieter')}<br>${esc(st.adresse||'Adresse')}</div></div>
       <div><span class="label">${eigen?'Nutzer':'Mieter'}</span><div>${esc(e.mieter||(eigen?'Eigennutzung':'—'))}<br>${esc(e.name)}${e.adresse?'<br>'+esc(e.adresse):''}</div></div></div>
-    <div><h2>Betriebskostenabrechnung ${y}</h2><div class="small muted">Abrechnungszeitraum 01.01.${y} – 31.12.${y} · ${esc(objBez())}${monateVon(y,e)<12?' · Nutzungsdauer '+nf(monateVon(y,e),1)+' Monate':''} · Fläche ${nf(num(e.flaeche))} m²</div></div>
+    <div><h2>Betriebskostenabrechnung ${y}</h2><div class="small muted">Abrechnungszeitraum 01.01.${y} – 31.12.${y} · ${esc(objBez())}${monateVon(y,e)<12?' · Nutzungsdauer '+nf(monateVon(y,e),1)+' Monate':''}${num(e.flaeche)?' · Fläche '+nf(num(e.flaeche))+' m²':''}</div></div>
     <div class="table-wrap"><table><thead><tr><th>Kostenart</th><th class="num">Gesamtkosten</th><th>Verteilung</th><th class="num">Ihr Anteil</th></tr></thead><tbody>
     ${R.posten.map(p=>`<tr><td>${esc(p.name)}</td><td class="num">${eur(p.gesamt)}</td><td class="small">${esc(p.schluessel)}<br><span class="muted">${esc(p.anteilTxt)}</span>${p.hinweis?`<br><span class="pill warn">${esc(p.hinweis)}</span>`:''}</td><td class="num">${eur(p.betrag)}</td></tr>`).join('')||`<tr><td colspan="4" class="empty">Für ${y} gibt es noch keine umlagefähigen Kosten.</td></tr>`}
     </tbody><tfoot><tr><td colspan="3">Summe Ihrer Kosten</td><td class="num">${eur(R.summe)}</td></tr>
@@ -909,7 +949,7 @@ function bindAbschluss(){
 /* Einstellungen */
 function viewEinst(){
   const st=S.settings,E=einheiten(),K=kostenarten();
-  return `<div class="view-head"><h2>Einstellungen</h2></div><div class="stack">
+  return `<div class="view-head"><h2>Einstellungen</h2></div><div class="stack">${!einheiten().length&&!kostenarten().length?objSetupScreen():''}
   <div class="card"><h3>Objekt & Vermieter</h3><div class="fields">
     <div class="field"><label for="s-objbez">Adresse Objekt ${esc(objName(S.obj))}</label><input id="s-objbez" data-objbez value="${esc(objBez()===objName(S.obj)?'':objBez())}" placeholder="${S.obj==='lgf'?'z. B. Friedrich-Ebert-Str. …, Lingenfeld':'z. B. Hauptstr. 1, 76661 Huttenheim'}"></div>
     <div class="field"><label for="s-vermieter">Vermieter</label><input id="s-vermieter" data-s="vermieter" value="${esc(st.vermieter||'')}"></div>
@@ -965,7 +1005,7 @@ function renderEdit(){
     </form>`;
   }
   if(type==='einheit'){
-    const e=eById(id)||{typ:'vermietet',personen:1};
+    const e=eById(id)||{typ:'vermietet',personen:1,objekt:S.obj};
     return `<div class="view-head">${back}<h2>${id?'Einheit bearbeiten':'Neue Einheit'}</h2><span></span></div>
     <form class="card stack" id="f-edit"><div class="fields">
       <div class="field"><label for="e-name">Name</label><input id="e-name" required value="${esc(e.name||'')}" placeholder="z. B. Haus 1"></div>
@@ -976,6 +1016,7 @@ function renderEdit(){
       <div class="field"><label for="e-adresse">Adresse der Einheit</label><input id="e-adresse" value="${esc(e.adresse||'')}"></div>
       <div class="field"><label for="e-vz">Vorauszahlung €/Monat</label><input id="e-vz" inputmode="decimal" value="${e.vorauszahlung!==undefined?String(e.vorauszahlung).replace('.',','):''}"></div>
       <div class="field"><label for="e-miete">Kaltmiete €/Monat</label><input id="e-miete" inputmode="decimal" value="${e.miete!==undefined?String(e.miete).replace('.',','):''}"></div>
+      <label class="check" style="align-self:end"><input type="checkbox" id="e-kurz" ${kurzVon(e)?'checked':''}> Standard: Kurz-Abrechnung (nur Summen)</label>
       <div class="field"><label for="e-rf">Reihenfolge</label><input id="e-rf" inputmode="numeric" value="${esc(e.reihenfolge??'')}"></div>
     </div>
     <span class="label">Abschreibung (AfA) – für den Steuerberater</span>
@@ -1038,7 +1079,7 @@ function bindEdit(){
     if(type==='einheit'){
       const old=eById(id)||{};
       const d={...old,objekt:old.objekt||S.obj,name:$('#e-name').value.trim(),typ:$('#e-typ').value,flaeche:num($('#e-flaeche').value),personen:num($('#e-personen').value),
-        mieter:$('#e-mieter').value.trim(),adresse:$('#e-adresse').value.trim(),vorauszahlung:num($('#e-vz').value),miete:num($('#e-miete').value),reihenfolge:num($('#e-rf').value),afaBasis:num($('#e-afab').value),afaSatz:num($('#e-afas').value),afaAb:$('#e-afaab').value};delete d.id;
+        mieter:$('#e-mieter').value.trim(),adresse:$('#e-adresse').value.trim(),vorauszahlung:num($('#e-vz').value),miete:num($('#e-miete').value),kurzform:$('#e-kurz').checked,reihenfolge:num($('#e-rf').value),afaBasis:num($('#e-afab').value),afaSatz:num($('#e-afas').value),afaAb:$('#e-afaab').value};delete d.id;
       if(await save('einheiten/'+(id||uid()),d)){toast('Einheit gespeichert');S.edit=null;render()}
     }
     if(type==='kostenart'){
@@ -1128,7 +1169,7 @@ async function compressImage(file,max=1800,q=.82){
 function bindView(){
   const v=$('#view');
   v.onclick=async e=>{
-    const t=e.target.closest('[data-act],[data-beleg],[data-einheit],[data-kostenart],[data-abr],[data-abr-sel],[data-tab-go],[data-foto-g],[data-neu-g],[data-gruppe],[data-filter-k]');if(!t)return;
+    const t=e.target.closest('[data-act],[data-beleg],[data-einheit],[data-kostenart],[data-abr],[data-abr-sel],[data-abr-form],[data-tab-go],[data-foto-g],[data-neu-g],[data-gruppe],[data-filter-k]');if(!t)return;
     if(t.dataset.fotoG!==undefined){if(!kostenarten().length){toast('Bitte zuerst Kostenarten anlegen.');return go('einst')}scanZiel=t.dataset.fotoG;$('#scan-file').click();return}
     if(t.dataset.neuG!==undefined){S.edit={type:'beleg',id:null,gruppe:t.dataset.neuG};pendingFoto=null;render();window.scrollTo(0,0);return}
     if(t.dataset.gruppe!==undefined){S.filterG=S.filterG===t.dataset.gruppe?'':t.dataset.gruppe;S.filterK='';return render()}
@@ -1138,12 +1179,15 @@ function bindView(){
     if(t.dataset.einheit){S.edit={type:'einheit',id:t.dataset.einheit};return render()}
     if(t.dataset.kostenart){S.edit={type:'kostenart',id:t.dataset.kostenart};return render()}
     if(t.dataset.abr){S.abrE=t.dataset.abr;return go('abrechnung')}
-    if(t.dataset.abrSel){S.abrE=t.dataset.abrSel;return render()}
+    if(t.dataset.abrSel){S.abrE=t.dataset.abrSel;S.abrForm='';return render()}
+    if(t.dataset.abrForm){S.abrForm=t.dataset.abrForm;return render()}
     const a=t.dataset.act;
     if(a==='new-beleg'){if(!kostenarten().length){toast('Bitte zuerst Kostenarten anlegen.');return go('einst')}S.edit={type:'beleg',id:null,gruppe:S.tab==='belege'?S.filterG:''};pendingFoto=null;render();window.scrollTo(0,0)}
     if(a==='new-einheit'){S.edit={type:'einheit',id:null};render()}
     if(a==='new-kostenart'){S.edit={type:'kostenart',id:null};render()}
     if(a==='pdf')pdfExport();
+    if(a==='pdf-kurz')pdfExport('kurz');
+    if(a==='pdf-detail')pdfExport('detail');
     if(a==='pdf-abschluss')pdfAbschluss();
     if(a==='csv-jahr')csvExport(S.year);
     if(a==='csv')csvExport();
@@ -1295,9 +1339,10 @@ function pdfAbschluss(){
 function jsonExport(){
   sicherungsText().then(t=>saveFile('Nebenkosten_Sicherung_'+today()+'.json',t,'Sicherung')).then(ok=>{if(ok)ls.set('nk-letzte-sicherung',today())});
 }
-function pdfExport(){
+function pdfExport(pdfForm){
   if(!window.jspdf){toast('PDF-Bibliothek nicht geladen.');return}
   const y=S.year,e=eById(S.abrE),A=abrechnung(y),R=A.einheiten[e.id],st=S.settings,eigen=ohneMieter(e);
+  if(!eigen&&(pdfForm||abrModus(e))==='kurz')return pdfKurz(y,e,R);
   const {jsPDF}=window.jspdf;const doc=new jsPDF({unit:'mm',format:'a4'});
   const E=n=>(Number(n)||0).toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2})+' EUR';
   let yy=20;const L=20,Rr=190;
@@ -1308,7 +1353,7 @@ function pdfExport(){
   doc.text('Datum: '+fmtDate(today()),Rr,yy,{align:'right'});
   yy+=22;doc.setFont('helvetica','bold');doc.setFontSize(15);doc.text('Betriebskostenabrechnung '+y,L,yy);
   yy+=7;doc.setFont('helvetica','normal');doc.setFontSize(9.5);doc.setTextColor(80);
-  doc.text('Abrechnungszeitraum 01.01.'+y+' - 31.12.'+y+(' | Objekt: '+objBez())+' | Fläche '+nf(num(e.flaeche))+' m2'+(monateVon(y,e)<12?' | Nutzung '+nf(monateVon(y,e),1)+' Monate':''),L,yy);
+  doc.text('Abrechnungszeitraum 01.01.'+y+' - 31.12.'+y+(' | Objekt: '+objBez())+(num(e.flaeche)?' | Fläche '+nf(num(e.flaeche))+' m2':'')+(monateVon(y,e)<12?' | Nutzung '+nf(monateVon(y,e),1)+' Monate':''),L,yy);
   doc.setTextColor(0);yy+=10;
   const head=()=>{doc.setFont('helvetica','bold');doc.setFontSize(9);doc.text('Kostenart',L,yy);doc.text('Gesamtkosten',105,yy,{align:'right'});doc.text('Verteilung',110,yy);doc.text('Ihr Anteil',Rr,yy,{align:'right'});yy+=2;doc.line(L,yy,Rr,yy);yy+=5;doc.setFont('helvetica','normal')};
   head();

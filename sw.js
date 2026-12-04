@@ -1,5 +1,5 @@
 /* Nebenkosten – Offline-Speicher der App-Dateien (keine Hausdaten) */
-const VERSION = 'nk-2026-12-04a';
+const VERSION = 'nk-2026-12-04b';
 const CORE = ['./', './index.html', './manifest.webmanifest', './lib/jspdf.umd.min.js',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 const CDN = ['fonts.googleapis.com', 'fonts.gstatic.com'];
