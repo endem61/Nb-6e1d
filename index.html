@@ -345,7 +345,11 @@ async function importJson(file,pw){
   const d=await sicherungLesen(await file.text(),pw);let n=0;
   const put=async(p,v)=>{await LocalDB.write(p,v);syncMark(p);n++};
   if(d.settings)await put('settings/main',d.settings);
-  for(const c of ['einheiten','kostenarten','belege'])for(const r of (d[c]||[])){const{id,...rest}=r;if(id)await put(c+'/'+id,rest)}
+  for(const c of ['einheiten','kostenarten','belege'])for(const r of (d[c]||[])){const{id,...rest}=r;if(!id)continue;
+    if(d.ergaenzen&&c==='einheiten'){const alt=eById(id);if(alt){const{id:_,...a}=alt;const m={...rest};Object.entries(a).forEach(([k,v])=>{if(v!==''&&v!==0&&v!==undefined&&v!==null)m[k]=v});await put(c+'/'+id,m);continue}}
+    await put(c+'/'+id,rest)}
+  if(d.ergaenzen&&d.objekt&&d.objektBez)await mutate('settings/main',x=>{x.objekte=x.objekte||{};const o=x.objekte[d.objekt]||{};if(!o.bez||/^Friedrich-Ebert-Str\., Lingenfeld$/.test(o.bez))o.bez=d.objektBez;x.objekte[d.objekt]=o;return x});
+  if(d.ergaenzen&&d.objekt){S.obj=d.objekt;ls.set('nk-obj',d.objekt);if(d.jahr)setYear(Number(d.jahr))}
   for(const [y,v] of Object.entries(d.jahre||{})){const{id,...rest}=v;await put('jahre/'+y,rest)}
   return n;
 }
