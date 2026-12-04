@@ -317,7 +317,7 @@ async function srvVerbinden(cfg){
   const t=await srvRaw(cfg,'',{}).catch(e=>({ok:false,status:0,err:e}));
   if(t.status===401)throw new Error('Benutzer oder Passwort falsch.');
   if(t.status===404){const c=await srvRaw(cfg,'',{method:'PUT'});if(!c.ok&&c.status!==412)throw new Error('Datenbank „nebenkosten“ konnte nicht angelegt werden ('+c.status+').')}
-  else if(!t.ok)throw new Error('Server nicht erreichbar. Tailscale eingeschaltet? Adresse richtig?');
+  else if(!t.ok)throw new Error('Server nicht erreichbar. Ist Tailscale auf diesem Gerät installiert und eingeschaltet? Adresse muss mit https:// beginnen.');
   SRV.cfg=cfg;ls.set('nk-server',JSON.stringify(cfg));
   SRV.seq='0';SRV.revs={};SRV.dirty={};SRV.bdirty={};
   [...LocalDB.cache.keys()].forEach(p=>SRV.dirty[p]=1);
@@ -337,7 +337,7 @@ function serverCard(){const c=SRV.cfg;
       <div class="small" id="srv-test"></div><div><button class="btn primary">Verbinden</button></div></form>`}</div>`}
 function bindServer(){
   const f=$('#srv-form');if(f)f.onsubmit=async ev=>{ev.preventDefault();const st=$('#srv-test');st.textContent='Verbinde …';
-    try{await srvVerbinden({url:$('#srv-url').value.trim(),user:$('#srv-user').value.trim(),pass:$('#srv-pass').value});toast('Mit Server verbunden');render()}
+    try{let u=$('#srv-url').value.trim();if(!/^https?:\/\//i.test(u))u='https://'+u;if(/\.ts\.net/i.test(u))u=u.replace(/^http:\/\//i,'https://');u=u.replace(/\/+$/,'');$('#srv-url').value=u;await srvVerbinden({url:u,user:$('#srv-user').value.trim(),pass:$('#srv-pass').value});toast('Mit Server verbunden');render()}
     catch(e){st.textContent=e.message||String(e)}};
 }
 /* Sicherung einspielen (JSON aus „Komplette Sicherung“) */
